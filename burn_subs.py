@@ -45,7 +45,7 @@ def video_size(p):
 
 def render_cue(text, w, h, out):
     """Transparent full-frame PNG: white text with a black outline near the bottom, centred."""
-    size = round(h * 0.055)
+    size = round(min(w, h) * 0.055)  # by the shorter side, so portrait phone videos aren't covered in text
     font = next((ImageFont.truetype(f, size) for f in FONTS if Path(f).exists()), None) or ImageFont.load_default()
     chars = max(20, int(w * 0.85 / (size * 0.52)))
     lines = [l for part in text.splitlines() for l in (textwrap.wrap(part, chars) or [""])]

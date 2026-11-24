@@ -1,9 +1,12 @@
 """
-scan.py - one-time scan of a whole 360 clip. Saves every person / skateboard detection, motion
+scan.py - one-time scan of a whole 360 clip (or a regular GoPro HERO clip). Saves every person / skateboard detection, motion
 and audio features to <clip folder>/.autoreframe/<clip>.scan.npz so trick finding can be tuned
 without decoding the video again.
 
-  python scan.py <.360 files or folders>
+  python scan.py <.360 / GH*.MP4 files or folders>
+
+Regular clips are mapped onto the same angle grid (at 3x the density, cropped to the picture), so
+detections are stored in the same yaw / pitch terms as for 360 clips.
 """
 import subprocess
 import sys
@@ -81,7 +84,17 @@ def scan(path, model):
         print(f"{path.name}: already scanned")
         return
     out.parent.mkdir(exist_ok=True)
-    mx, my = src.maps(*ar.equirect_rays(W, H))
+    flat = isinstance(src, ar.FlatSource)
+    Wf, Hf, x0, y0, pad = W, H, 0, 0, PAD
+    if flat:  # 16 px per degree, about the picture's own density; only the part the picture covers
+        Wf, Hf, pad = 3 * W, 3 * H, 0
+        mx, my = src.maps(*ar.equirect_rays(Wf, Hf))
+        ys, xs = np.where(mx >= 0)
+        x0, y0 = xs.min() // 2 * 2, ys.min() // 2 * 2
+        x1, y1 = (xs.max() + 2) // 2 * 2, (ys.max() + 2) // 2 * 2
+        mx, my = np.ascontiguousarray(mx[y0:y1, x0:x1]), np.ascontiguousarray(my[y0:y1, x0:x1])
+    else:
+        mx, my = src.maps(*ar.equirect_rays(W, H))
     bg = cv2.createBackgroundSubtractorMOG2(history=SCAN_FPS * 3, varThreshold=32, detectShadows=False)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     dets, share = [], []
@@ -92,30 +105,33 @@ def scan(path, model):
         for (fpad, mpad), r, fi in zip(batch, res, idx):
             for (x1, y1, x2, y2), c, k in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy(),
                                              r.boxes.cls.cpu().numpy()):
-                if (x1 + x2) / 2 >= W:  # duplicate from the wrap-around padding
+                if not flat and (x1 + x2) / 2 >= W:  # duplicate from the wrap-around padding
                     continue
                 roi = mpad[int(y1) // 2:int(y2) // 2, int(x1) // 2:int(x2) // 2]
                 moving = float((roi > 0).mean()) if roi.size else 0.0
                 col = colors(fpad, x1, y1, x2, y2) if k == 0 else [np.nan] * 6
-                dets.append([fi, k, x1, y1, x2, y2, c, moving] + col)
+                dets.append([fi, k, x1 + x0, y1 + y0, x2 + x0, y2 + y0, c, moving] + col)
         batch.clear()
         idx.clear()
 
     try:
+        if flat:
+            raise ValueError("regular clip")
         frames = gpu_frames(src, SCAN_FPS)
         first = next(frames)
     except Exception:
-        frames, first = cpu_frames(src, SCAN_FPS), None
+        frames, first = (src.frames(0, src.info["duration"] + 1, SCAN_FPS) if flat
+                         else cpu_frames(src, SCAN_FPS)), None
     import itertools
     stream = itertools.chain([first], frames) if first is not None else frames
     n = 0
     for n, raw in enumerate(stream):
         eq = cv2.remap(raw, mx, my, cv2.INTER_LINEAR)
-        small = cv2.resize(eq, (W // 2, H // 2), interpolation=cv2.INTER_AREA)
+        small = cv2.resize(eq, (eq.shape[1] // 2, eq.shape[0] // 2), interpolation=cv2.INTER_AREA)
         m = cv2.morphologyEx(bg.apply(small), cv2.MORPH_OPEN, kernel)
         share.append(cv2.countNonZero(m) / m.size)
         m = cv2.dilate(m, kernel, iterations=2)
-        batch.append((np.concatenate([eq, eq[:, :PAD]], 1), np.concatenate([m, m[:, :PAD // 2]], 1)))
+        batch.append((np.concatenate([eq, eq[:, :pad]], 1), np.concatenate([m, m[:, :pad // 2]], 1)))
         idx.append(n)
         if len(batch) == 8:
             flush()
@@ -126,7 +142,7 @@ def scan(path, model):
         flush()
     flux = audio_flux(path, out.with_suffix(".wav"))
     np.savez_compressed(out, dets=np.array(dets, np.float32).reshape(-1, 14), share=np.array(share, np.float32),
-                        audio=flux, fps=SCAN_FPS, duration=src.info["duration"], W=W, H=H)
+                        audio=flux, fps=SCAN_FPS, duration=src.info["duration"], W=Wf, H=Hf)
     print(f"\r{path.name}: {n + 1} frames, {len(dets)} detections ({time.time() - t0:.0f}s)")
 
 
@@ -134,7 +150,7 @@ if __name__ == "__main__":
     ar.need("ffmpeg")
     files = []
     for p in map(Path, sys.argv[1:]):
-        files += sorted(p.glob("*.360")) if p.is_dir() else [p]
+        files += ar.camera_files(p) if p.is_dir() else [p]
     model = ar.load_yolo("yolo11s.pt")
     for f in files:
         try:

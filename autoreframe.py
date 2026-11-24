@@ -155,12 +155,55 @@ class GoProMaxSource:
                 np.clip(my, 0, self.h - 1).astype(np.float32))
 
 
+class FlatSource:
+    """A regular (non-360) camera clip, e.g. a GoPro HERO on the ground in Wide mode. Modelled as an
+    equidistant fisheye looking straight ahead, so the scan, tracking and trick model can work in the
+    same angles as with 360 clips. Rays outside the picture map outside the image (-1)."""
+
+    HFOV = 118.0  # GoPro HERO Wide, 16:9
+
+    def __init__(self, path, info):
+        self.path, self.info = path, info
+        self.w, self.h = info["w"], info["h"]
+        self.f = (self.w / 2) / math.radians(self.HFOV / 2)  # pixels per radian off-axis
+
+    def frames(self, start, length, fps=None):
+        cmd = ["ffmpeg", "-v", "error", "-ss", f"{max(0.0, start):.3f}", "-i", str(self.path),
+               "-t", f"{length:.3f}", "-map", "0:v:0"]
+        if fps:
+            cmd += ["-vf", f"fps={fps}"]
+        cmd += ["-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+        yield from pipe_frames(cmd, self.w, self.h)
+
+    raw_frames = frames
+
+    def maps(self, x, y, z):
+        theta = np.arccos(np.clip(z, -1, 1))
+        rr = np.sqrt(x * x + y * y) + 1e-9
+        r = self.f * theta
+        mx = self.w / 2 + r * x / rr - 0.5
+        my = self.h / 2 - r * y / rr - 0.5
+        out = (mx < 0) | (mx > self.w - 1) | (my < 0) | (my > self.h - 1)
+        mx[out], my[out] = -1, -1
+        return mx.astype(np.float32), my.astype(np.float32)
+
+
+def is_camera_file(p):
+    """GoPro MAX .360 files and regular GoPro HERO clips (GH*/GX*.MP4), not your own exports."""
+    s = p.suffix.lower()
+    return s == ".360" or (s == ".mp4" and p.stem[:2].upper() in ("GH", "GX"))
+
+
+def camera_files(folder):
+    return sorted((p for p in Path(folder).iterdir() if p.is_file() and is_camera_file(p)), key=lambda p: p.name)
+
+
 def open_source(path):
     info = probe(path)
     if path.suffix.lower() == ".360":
         return GoProMaxSource(path, info)
     if abs(info["w"] / info["h"] - 2.0) > 0.05:
-        raise ValueError(f"{info['w']}x{info['h']} is not equirectangular (2:1)")
+        return FlatSource(path, info)
     return EquirectSource(path, info)
 
 
@@ -455,6 +498,7 @@ class GpuView:
         v = (torch.arange(oh, device=self.dev, dtype=torch.float32) - oh / 2 + 0.5)
         self.v, self.u = torch.meshgrid(v, u, indexing="ij")
         self.gopro = isinstance(src, GoProMaxSource)
+        self.flat = isinstance(src, FlatSource)
         if self.gopro:
             self.ramp = ((torch.arange(32, device=self.dev, dtype=torch.float32) + 0.5) / 32)[None, :, None]
 
@@ -482,6 +526,11 @@ class GpuView:
 
     def _coords(self, x, y, z, Wimg, Himg):
         t = self.t
+        if self.flat:
+            s = self.src
+            theta = t.acos(t.clamp(z, -1, 1))
+            rr = t.sqrt(x * x + y * y) + 1e-9
+            return s.w / 2 + s.f * theta * x / rr - 0.5, s.h / 2 - s.f * theta * y / rr - 0.5
         if not self.gopro:
             lon, lat = t.atan2(x, z), t.asin(t.clamp(y, -1, 1))
             return (lon / (2 * math.pi) + 0.5) * Wimg - 0.5, (0.5 - lat / math.pi) * Himg - 0.5
@@ -514,10 +563,11 @@ class GpuView:
         img = self._upload(frame)
         Himg, Wimg = img.shape[2], img.shape[3]
         mx, my = self._coords(*self._rays(hfov, yaw, pitch), Wimg, Himg)
-        if not self.gopro:
+        if not self.gopro and not self.flat:
             mx = t.remainder(mx, Wimg)
         grid = t.stack([(mx + 0.5) / Wimg * 2 - 1, (my + 0.5) / Himg * 2 - 1], -1)[None]
-        out = t.nn.functional.grid_sample(img, grid, mode="bicubic", padding_mode="border", align_corners=False)
+        out = t.nn.functional.grid_sample(img, grid, mode="bicubic", padding_mode="zeros" if self.flat else "border",
+                                          align_corners=False)
         return out[0].permute(1, 2, 0).clamp(0, 255).round().byte().cpu().numpy()
 
 
@@ -531,7 +581,22 @@ def gpu_available():
 
 # ---------------------------------------------------------------- render
 
+def render_flat(src, start, length, out_path, args):
+    """Regular clips keep their own framing: just cut [start, start + length] (frame-accurate)."""
+    cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(src.path), "-t", f"{length:.3f}",
+           "-map", "0:v:0"]
+    if has_audio(src.path):
+        cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k", "-ac", "2"]
+    if (src.w, src.h) != (args.width, args.height):
+        cmd += ["-vf", f"scale={args.width}:{args.height}"]
+    cmd += ["-c:v", args.codec, "-pix_fmt", "yuv420p"]
+    cmd += ["-cq", "19", "-preset", "p5"] if "nvenc" in args.codec else ["-crf", "18", "-preset", "veryfast"]
+    subprocess.run(cmd + [str(out_path)], check=True)
+
+
 def render(src, start, length, angles, out_path, args):
+    if isinstance(src, FlatSource):
+        return render_flat(src, start, length, out_path, args)
     yaw, pitch, hfov = angles
     ow, oh = args.width, args.height
     fps = src.info["fps"]

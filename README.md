@@ -9,7 +9,7 @@ There are two ways to use it:
 
 ## Reviewed workflow
 
-Run these with `%USERPROFILE%\autoreframe-env\Scripts\python.exe`, where `<clips>` is a folder of `.360` files:
+Run these with `%USERPROFILE%\autoreframe-env\Scripts\python.exe`, where `<clips>` is a folder of `.360` files. Regular GoPro HERO clips (`GH*.MP4` / `GX*.MP4`) in the same folder are handled too: the scan maps the wide-angle picture onto the same angle grid as the 360 clips (as an equidistant fisheye, 118° wide), so tracking, the trick model and the tail trim work the same way. Their rendered clips keep the camera's own full frame, with no reframing. Other `.mp4` files in the folder (your exports, joined videos) are ignored. On a fixed camera with the rider close by, the tracked review sheets can jump between people; whole-frame contact sheets are easier to judge there.
 
 1. **Scan** (once per clip, about as long as the footage):
    `scan.py <clips>`
@@ -113,7 +113,7 @@ Edits are matched to their `.360` by file name (`GS016712 (2).mp4` → `GS016712
 - `trim_ends.py` + `end_rule.json`: shortens ride-away tails like your hand trims
 - `fit_length.py`: fills a video to an exact length with fails and joins it
 - `render_selected.py`: renders the chosen candidates (`landed=1,4 fall=3` or a `jobs.json` with per-clip start and end)
-- `autoreframe.py`: 360 → flat video rendering (GPU). Run on its own, it's the older "last N seconds" mode.
+- `autoreframe.py`: 360 → flat video rendering (GPU), plus the regular-clip source (`FlatSource`). Run on its own, it's the older "last N seconds" mode.
 - `yolo11s.pt` isn't in the repo; ultralytics downloads it on first use.
 
 ## Setup (already done on this PC)

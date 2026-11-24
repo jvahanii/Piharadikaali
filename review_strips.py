@@ -35,7 +35,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     model = tk.load_model()
     items, rows = [], []
-    for path in sorted(folder.glob("*.360")):
+    for path in ar.camera_files(folder):
         scan_file = folder / ".autoreframe" / f"{path.stem}.scan.npz"
         if not scan_file.exists():
             continue

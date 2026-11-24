@@ -1,5 +1,5 @@
 """
-watch_scan.py - scan .360 files while they are still being copied off the camera.
+watch_scan.py - scan .360 / GH*.MP4 files while they are still being copied off the camera.
 
   python watch_scan.py <folder>
 
@@ -32,7 +32,7 @@ def main():
     while True:
         now = time.time()
         pending = 0
-        for p in sorted(folder.glob("*.360")):
+        for p in ar.camera_files(folder):
             if (folder / ".autoreframe" / f"{p.stem}.scan.npz").exists():
                 continue
             pending += 1
