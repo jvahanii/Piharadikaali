@@ -91,12 +91,14 @@ def join(files, output, target=None):
 
     The concat demuxer leaves a one-frame hole at some seams; players then stall the sound there,
     which is easy to hear under music. The fps filter fills each hole with a repeated frame.
+    Clips whose sound is a little shorter than their picture leave holes in the audio timestamps
+    too (20-40 ms per seam); aresample fills those with silence so the sound stays continuous and in sync.
     """
     rate = probe(files[0]).split(",")[3]
     lst = Path(tempfile.mkdtemp()) / "list.txt"
     lst.write_text("".join(f"file '{Path(f).as_posix()}'\n" for f in files))
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-map", "0:v:0",
-           "-map", "0:a:0", "-vf", f"fps={rate}", "-fps_mode", "cfr",
+           "-map", "0:a:0", "-vf", f"fps={rate}", "-af", "aresample=async=1:first_pts=0", "-fps_mode", "cfr",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
            "-c:a", "aac", "-b:a", "192k", "-write_tmcd", "0", "-movflags", "+faststart"]
     if target:
