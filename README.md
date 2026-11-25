@@ -30,9 +30,11 @@ Run these with `%USERPROFILE%\autoreframe-env\Scripts\python.exe`, where `<clips
    Note where the trick really starts (before the pop or the approach onto the ledge) and end the clip about 2 s after the **last** landing. Check the ride-away for a second, back-to-back trick: `review_strips.py` uses `--gap 1.5` by default so back-to-back tricks get their own rows, but still check the ride-away.
 4. **Write `jobs.json`** with start and end in source seconds, e.g. `[{"n": 24, "start": 92.6, "end": 99.8, "label": "landed"}]`, then render:
    `render_selected.py <clips> <review> <clips>\tricks_v1 <review>\jobs.json`
-5. **Trim the ride-away tails** the way you trim by hand:
+5. **Trim the ride-away tails and standing starts** the way you trim by hand:
    `trim_ends.py <clips> <review> <clips>\tricks_v1`
    Each clip ends once the rider has shrunk to below 25% of their size at the trick, but never sooner than 1 s after it. The rule (`end_rule.json`) was fitted to the LosslessCut trims of session 46 part 2, where it lands within 0.6 s of the hand cuts on average (0.9 s before). Falls and long grinds (over 7 s) keep their judged end. Add `--dry-run` to only print the new lengths. The rule can end a line too early when you keep going after the first landing (onto a hump or a second ledge); re-render those clips with a later `end` and skip the trim for them.
+
+   Drops that start from **standing still** (off a ledge, or a drop-in from the coping) also lose the standing: the clip then starts about 1 s before you visibly crouch for the drop (1.7 s before your feet start to move in the scan; `start_rule.json`). When you're already moving at the clip start (rolling in, an ollie up onto the ledge, a grind), the start is kept. The rule matched the week 48 hand-judged trims within about 0.4 s. A trimmed clip is re-encoded and renamed to its new start (`GS016939_135.1s_landed.mp4` → `GS016939_136.5s_landed.mp4`), and a second run leaves it alone.
 6. **Join** the clips into one video. Re-encode once while joining: after `trim_ends.py`'s stream-copy trims, a plain `-c copy` join leaves small timestamp glitches at a few seams.
 
    ```bash
@@ -110,7 +112,7 @@ Edits are matched to their `.360` by file name (`GS016712 (2).mp4` → `GS016712
 - `train_model.py`: learns from your edits
 - `review_strips.py`, `review_detail.py`: picture sheets for judging each attempt
 - `watch_scan.py`: scans clips as they finish copying off the camera
-- `trim_ends.py` + `end_rule.json`: shortens ride-away tails like your hand trims
+- `trim_ends.py` + `end_rule.json`, `start_rule.json`: shortens ride-away tails and the standing start of drops like your hand trims
 - `fit_length.py`: fills a video to an exact length with fails and joins it
 - `render_selected.py`: renders the chosen candidates (`landed=1,4 fall=3` or a `jobs.json` with per-clip start and end)
 - `autoreframe.py`: 360 → flat video rendering (GPU), plus the regular-clip source (`FlatSource`). Run on its own, it's the older "last N seconds" mode.
