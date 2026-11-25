@@ -149,12 +149,24 @@ def fill(folder, target, output, extra, tmpdir):
         if f not in keep:
             shutil.move(str(f), spare / f.name)
     clips = sorted(folder.glob("*.mp4"))
+    added = False
     for _ in range(5):
         excess = joined_length([files[c] for c in clips], tmpdir) - target
         if excess <= 0.02:
+            # the real join runs a little shorter than the summed clip lengths; if that leaves the
+            # video short, bring back the shortest set-aside fail that covers the gap (trimmed below)
+            cover = [f for f in fails if f not in keep and dur[f] >= 0.3 - excess]
+            if excess < -0.05 and cover and not added:
+                f = min(cover, key=lambda f: dur[f])
+                shutil.move(str(spare / f.name), f)
+                keep.append(f)
+                clips = sorted(clips + [f])
+                added = True
+                print(f"brought back {f.name} ({dur[f]:.1f} s), the join came out {-excess:.2f} s short")
+                continue
             break
         whole = [f for f in keep if dur[f] <= excess]
-        if whole and len(keep) > 1:
+        if whole and len(keep) > 1 and not added:
             # a whole fail fits in the excess: set it aside rather than trimming everything
             f = max(whole, key=lambda f: dur[f])
             keep.remove(f)
