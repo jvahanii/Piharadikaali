@@ -49,7 +49,7 @@ def main():
         if not keep:
             continue
         src = ar.open_source(path)
-        gv = ar.GpuView(src, TW, TH)
+        gv = ar.make_view(src, TW, TH)
         for i in keep:
             c = cands[i]
             times, (yaw, pitch, h) = tk.follow_path(s, c["det"], c["t"] - 2, c["t"] + 3)

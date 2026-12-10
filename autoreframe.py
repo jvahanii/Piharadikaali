@@ -295,13 +295,11 @@ def ang_dist(a, b):
 # ---------------------------------------------------------------- detection
 
 def load_yolo(name):
-    try:
-        from ultralytics import YOLO
-    except ImportError:
-        print("(ultralytics not installed - using motion detection only)")
-        return None
-    local = Path(__file__).resolve().parent / name  # reuse the copy next to this script
-    return YOLO(str(local) if local.exists() else name)
+    """YOLO26s through ONNX Runtime (onnx_yolo.py): PyTorch is blocked by Smart App Control on this PC.
+    `name` is kept for the old command line options and ignored."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from onnx_yolo import OnnxYolo
+    return OnnxYolo()
 
 
 def detect_people(model, frame_padded, W, imgsz):
@@ -571,12 +569,63 @@ class GpuView:
         return out[0].permute(1, 2, 0).clamp(0, 255).round().byte().cpu().numpy()
 
 
+def fast_eac_maps(src, ow, oh, hfov, yaw, pitch, step=8):
+    """Lookup tables from a flat view into a fixed GoPro EAC frame (GoProMaxSource._fix), ~10x faster
+    than src.maps on every pixel: the ray directions are smooth, so they are computed on a coarse grid
+    and interpolated; the cube face is then picked per pixel and each face's coordinates come from one
+    vectorised pass. Like GpuView, samples stay 2 px inside their face so cubic interpolation never
+    reaches into a stored neighbour that is not the neighbour on the sphere."""
+    gx = np.arange(0, ow + step, step, dtype=np.float32)
+    gy = np.arange(0, oh + step, step, dtype=np.float32)
+    rays = view_rays(ow, oh, hfov, yaw, pitch, cols=gx, rows=gy)
+    key = (ow, oh, step)
+    if key not in _upsample_cache:
+        c, r = np.meshgrid(np.arange(ow, dtype=np.float32) / step, np.arange(oh, dtype=np.float32) / step)
+        _upsample_cache[key] = cv2.convertMaps(c, r, cv2.CV_16SC2)
+    m1, m2 = _upsample_cache[key]
+    x, y, z = (cv2.remap(np.ascontiguousarray(a, np.float32), m1, m2, cv2.INTER_LINEAR) for a in rays)
+    ax, ay, az = np.abs(x), np.abs(y), np.abs(z)
+    zmax = (az >= ax) & (az >= ay)
+    xmax = ~zmax & (ax >= ay)
+    ymax = ~zmax & ~xmax
+    # per face (same order and formulas as GoProMaxSource.maps): u numerator, v numerator, column, row
+    front, back = zmax & (z > 0), zmax & (z <= 0)
+    right, left = xmax & (x > 0), xmax & (x <= 0)
+    down, up = ymax & (y < 0), ymax & (y >= 0)
+    den = np.where(zmax, az, np.where(xmax, ax, ay)) + 1e-9
+    nu = np.select([front, right, left, back, down, up], [x, -z, z, y, -z, z])
+    nv = np.select([front, right, left, back, down, up], [-y, -y, -y, -x, -x, -x])
+    col = np.select([front, right, left, back, down, up], [1, 2, 0, 1, 0, 2]).astype(np.float32)
+    row = (back | down | up).astype(np.float32)
+    f = src.face
+    k = np.float32(2 / np.pi * f)  # (4/pi * atan(t) + 1) / 2 * f = 2f/pi * atan(t) + f/2
+    mx = np.clip(k * np.arctan(nu / den) + (f / 2 - 0.5), 1.5, f - 2.5) + col * f
+    my = np.clip(k * np.arctan(nv / den) + (f / 2 - 0.5), 1.5, f - 2.5) + row * f
+    return mx.astype(np.float32), my.astype(np.float32)
+
+
+class CpuView:
+    """Same as GpuView without PyTorch: exact per-pixel lookup into the source frame with OpenCV.
+    Fine for small views (review sheets); full-size renders use the faster path in render()."""
+
+    def __init__(self, src, ow, oh):
+        self.src, self.ow, self.oh = src, ow, oh
+
+    def view(self, frame, hfov, yaw, pitch):
+        if isinstance(self.src, GoProMaxSource):
+            frame = self.src._fix(frame)
+        mx, my = self.src.maps(*view_rays(self.ow, self.oh, hfov, yaw, pitch))
+        return cv2.remap(frame, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT if
+                         isinstance(self.src, FlatSource) else cv2.BORDER_REPLICATE)
+
+
 def gpu_available():
-    try:
-        import torch
-        return torch.cuda.is_available()
-    except Exception:
-        return False
+    # PyTorch is blocked by Windows Smart App Control on this PC (and importing it to find out is slow)
+    return False
+
+
+def make_view(src, ow, oh):
+    return GpuView(src, ow, oh) if gpu_available() else CpuView(src, ow, oh)
 
 
 # ---------------------------------------------------------------- render
@@ -617,6 +666,25 @@ def render(src, start, length, angles, out_path, args):
         for i, frame in enumerate(raw):
             j = min(i, n - 1)
             enc.stdin.write(gv.view(frame, hfov[j], yaw[j], pitch[j]).tobytes())
+            if i % 30 == 0:
+                print(f"\r  rendering {min(100, i / total * 100):5.1f}%", end="", flush=True)
+        enc.stdin.close()
+        enc.wait()
+        print("\r  rendering 100.0%")
+        if enc.returncode != 0:
+            raise RuntimeError("ffmpeg encoding failed")
+        return
+    if isinstance(src, GoProMaxSource):
+        # CPU, straight from the cube faces (no big equirect frame in between). The lookup tables cost
+        # ~0.2 s each, so they are reused while the view has moved less than 0.15 degrees
+        last, maps = None, None
+        for i, raw in enumerate(src.raw_frames(start, length)):
+            j = min(i, n - 1)
+            cur = (hfov[j], yaw[j], pitch[j])
+            if last is None or max(abs(a - b) for a, b in zip(cur, last)) > 0.15:
+                maps = cv2.convertMaps(*fast_eac_maps(src, ow, oh, *cur), cv2.CV_16SC2)
+                last = cur
+            enc.stdin.write(cv2.remap(src._fix(raw), maps[0], maps[1], cv2.INTER_CUBIC).tobytes())
             if i % 30 == 0:
                 print(f"\r  rendering {min(100, i / total * 100):5.1f}%", end="", flush=True)
         enc.stdin.close()

@@ -8,10 +8,13 @@ without decoding the video again.
 Regular clips are mapped onto the same angle grid (at 3x the density, cropped to the picture), so
 detections are stored in the same yaw / pitch terms as for 360 clips.
 """
+import queue
 import subprocess
 import sys
+import threading
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -33,6 +36,41 @@ def gpu_frames(src, fps):
            "[a][b]vstack,format=bgr24[v]", "-map", "[v]", "-f", "rawvideo", "-"]
     for raw in ar.pipe_frames(cmd, src.raw_w, 2 * src.face):
         yield src._fix(raw)
+
+
+def prefetch(gen, size=16):
+    """Run a frame generator in a background thread (decoding and the GoPro strip blending then
+    overlap with the rest of the scan)."""
+    q, end, stop = queue.Queue(size), object(), threading.Event()
+
+    def work():
+        try:
+            for x in gen:
+                if stop.is_set():
+                    break
+                q.put(x)
+        except Exception as e:  # handed to the consumer
+            q.put(e)
+        finally:
+            gen.close()  # kills the ffmpeg decoder (it holds GPU memory)
+        q.put(end)
+    th = threading.Thread(target=work, daemon=True)
+    th.start()
+    try:
+        while True:
+            x = q.get()
+            if x is end:
+                return
+            if isinstance(x, Exception):
+                raise x
+            yield x
+    finally:  # consumer stopped early (e.g. detection failed): let the producer finish and clean up
+        stop.set()
+        while th.is_alive():
+            try:
+                q.get(timeout=0.1)
+            except queue.Empty:
+                pass
 
 
 def cpu_frames(src, fps):
@@ -99,10 +137,11 @@ def scan(path, model):
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     dets, share = [], []
     batch, idx = [], []
+    pool, pending = ThreadPoolExecutor(1), []  # detection runs on the GPU while the next batch is prepared
 
-    def flush():
-        res = model.predict([b[0] for b in batch], classes=[0, 36], conf=0.2, imgsz=1920, verbose=False)
-        for (fpad, mpad), r, fi in zip(batch, res, idx):
+    def collect():
+        fut, items, frames_ = pending.pop(0)
+        for (fpad, mpad), r, fi in zip(items, fut.result(), frames_):
             for (x1, y1, x2, y2), c, k in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy(),
                                              r.boxes.cls.cpu().numpy()):
                 if not flat and (x1 + x2) / 2 >= W:  # duplicate from the wrap-around padding
@@ -111,13 +150,20 @@ def scan(path, model):
                 moving = float((roi > 0).mean()) if roi.size else 0.0
                 col = colors(fpad, x1, y1, x2, y2) if k == 0 else [np.nan] * 6
                 dets.append([fi, k, x1 + x0, y1 + y0, x2 + x0, y2 + y0, c, moving] + col)
+
+    def flush():
+        items, frames_ = list(batch), list(idx)
+        fut = pool.submit(model.predict, [b[0] for b in items], classes=[0, 36], conf=0.2, imgsz=1920, verbose=False)
+        pending.append((fut, items, frames_))
+        if len(pending) > 1:
+            collect()
         batch.clear()
         idx.clear()
 
     try:
         if flat:
             raise ValueError("regular clip")
-        frames = gpu_frames(src, SCAN_FPS)
+        frames = prefetch(gpu_frames(src, SCAN_FPS))
         first = next(frames)
     except Exception:
         frames, first = (src.frames(0, src.info["duration"] + 1, SCAN_FPS) if flat
@@ -125,6 +171,24 @@ def scan(path, model):
     import itertools
     stream = itertools.chain([first], frames) if first is not None else frames
     n = 0
+    try:
+        scan_frames(stream, path, src, mx, my, bg, kernel, share, batch, idx, flush, pad)
+        n = len(share) - 1
+        if batch:
+            flush()
+        while pending:
+            collect()
+    finally:
+        if hasattr(frames, "close"):
+            frames.close()  # stops the decoder thread and its ffmpeg (it holds GPU memory)
+        pool.shutdown()
+    flux = audio_flux(path, out.with_suffix(".wav"))
+    np.savez_compressed(out, dets=np.array(dets, np.float32).reshape(-1, 14), share=np.array(share, np.float32),
+                        audio=flux, fps=SCAN_FPS, duration=src.info["duration"], W=Wf, H=Hf)
+    print(f"\r{path.name}: {n + 1} frames, {len(dets)} detections ({time.time() - t0:.0f}s)")
+
+
+def scan_frames(stream, path, src, mx, my, bg, kernel, share, batch, idx, flush, pad):
     for n, raw in enumerate(stream):
         eq = cv2.remap(raw, mx, my, cv2.INTER_LINEAR)
         small = cv2.resize(eq, (eq.shape[1] // 2, eq.shape[0] // 2), interpolation=cv2.INTER_AREA)
@@ -138,12 +202,6 @@ def scan(path, model):
         if n % 100 == 0:
             done = n / SCAN_FPS / src.info["duration"] * 100
             print(f"\r{path.name}: {done:5.1f}%", end="", flush=True)
-    if batch:
-        flush()
-    flux = audio_flux(path, out.with_suffix(".wav"))
-    np.savez_compressed(out, dets=np.array(dets, np.float32).reshape(-1, 14), share=np.array(share, np.float32),
-                        audio=flux, fps=SCAN_FPS, duration=src.info["duration"], W=Wf, H=Hf)
-    print(f"\r{path.name}: {n + 1} frames, {len(dets)} detections ({time.time() - t0:.0f}s)")
 
 
 if __name__ == "__main__":
@@ -157,3 +215,5 @@ if __name__ == "__main__":
             scan(f, model)
         except Exception as e:
             print(f"{f.name}: failed: {e}")
+            if "ONNXRuntimeError" in str(e):  # the GPU device is gone for this process: start a new one
+                sys.exit(3)

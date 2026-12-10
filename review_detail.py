@@ -38,7 +38,7 @@ def main():
         if cur is None or cur[0] != it["clip"]:
             p = folder / it["clip"]
             src = ar.open_source(p)
-            cur = (it["clip"], src, tk.load_scan(folder / ".autoreframe" / f"{p.stem}.scan.npz"), ar.GpuView(src, TW, TH))
+            cur = (it["clip"], src, tk.load_scan(folder / ".autoreframe" / f"{p.stem}.scan.npz"), ar.make_view(src, TW, TH))
         _, src, s, gv = cur
         times, (yaw, pitch, h) = tk.follow_path(s, it["det"], it["t"] + OFFSETS[0] - 0.6, it["t"] + OFFSETS[-1] + 0.6)
         tiles = []
