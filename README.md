@@ -116,7 +116,19 @@ Edits are matched to their `.360` by file name (`GS016712 (2).mp4` → `GS016712
 - `fit_length.py`: fills a video to an exact length with fails and joins it
 - `render_selected.py`: renders the chosen candidates (`landed=1,4 fall=3` or a `jobs.json` with per-clip start and end)
 - `autoreframe.py`: 360 → flat video rendering (GPU), plus the regular-clip source (`FlatSource`). Run on its own, it's the older "last N seconds" mode.
+- `stickcam.py` + `gpmf.py`: selfie-stick sessions (below)
 - `yolo11s.pt` isn't in the repo; ultralytics downloads it on first use.
+
+## Selfie-stick sessions (stickcam)
+
+For whole runs filmed on a selfie stick, `stickcam.py` cuts chosen stretches of the `.360` clips into flat 1080p59.94 videos. The horizon is levelled from the camera's own motion data (GPMF), and the view is aimed past the hand holding the stick at your body, so it follows you however the stick swings. Reframing runs on the graphics card (DirectML) and encoding on Intel Quick Sync, at about 90 fps. It runs in the repo's `.venv`:
+
+```bat
+..\.venv\Scripts\python stickcam.py "<clips>\edit.json"             :: render every output, then join "final"
+..\.venv\Scripts\python stickcam.py "<clips>\edit.json" outro --join  :: render one output again, then re-join
+```
+
+`edit.json` lists each output's segments (clip, start and end in source seconds) and the order of the final video; the top of `stickcam.py` describes the format. Views: `stick` (riding, the default), the same with a custom aim (talking into a camera held at chest height), and `planted` (a camera left standing while you walk away and back, with keyed zooms). An output can carry `"subs"`, an `.srt` burned in with the same look as `burn_subs.py`: edit the `.srt` and render that output again. `Viikko 51\edit.json` is a complete example, with `remake outro + final.bat` next to it.
 
 ## Setup (already done on this PC)
 
@@ -127,6 +139,13 @@ winget install Python.Python.3.12 Gyan.FFmpeg
 python -m venv %USERPROFILE%\autoreframe-env
 %USERPROFILE%\autoreframe-env\Scripts\pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 %USERPROFILE%\autoreframe-env\Scripts\pip install ultralytics opencv-python numpy
+```
+
+`stickcam.py` uses a second environment, `.venv` in the repo folder (one level above `tool`):
+
+```bat
+python -m venv .venv
+.venv\Scripts\pip install onnxruntime-directml onnx numpy opencv-python pillow
 ```
 
 Updating the NVIDIA driver (to version 610 or newer) lets ffmpeg encode on the GPU too, which makes rendering faster.
