@@ -128,7 +128,7 @@ For whole runs filmed on a selfie stick, `stickcam.py` cuts chosen stretches of 
 ..\.venv\Scripts\python stickcam.py "<clips>\edit.json" outro --join  :: render one output again, then re-join
 ```
 
-`edit.json` lists each output's segments (clip, start and end in source seconds) and the order of the final video; the top of `stickcam.py` describes the format. Views: `stick` (riding, the default), the same with a custom aim (talking into a camera held at chest height), and `planted` (a camera left standing while you walk away and back, with keyed zooms). An output can carry `"subs"`, an `.srt` burned in with the same look as `burn_subs.py`: edit the `.srt` and render that output again. `Viikko 51\edit.json` is a complete example, with `remake outro + final.bat` next to it.
+`edit.json` lists each output's segments (clip, start and end in source seconds) and the order of the final video; the top of `stickcam.py` describes the format. Views: `stick` (riding, the default), the same with a custom aim (talking into a camera held at chest height), and `planted` (a camera left standing in the snow): with `"follow": true` the view finds you by what moves against the still background and pans and zooms with you, or you can give keyed directions and zooms by hand. An output can carry `"subs"`, an `.srt` burned in with the same look as `burn_subs.py`: edit the `.srt` and render that output again. `Viikko 51\edit.json` is a complete example, with `remake outro + final.bat` next to it.
 
 ## Setup (already done on this PC)
 

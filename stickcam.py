@@ -18,7 +18,9 @@ Edit list (JSON, paths relative to it):
      "outputs": {"slams": [{"clip": "GS017112.360", "start": 8.6, "end": 15.8}, ...],
                  "outro": {"segments": [...], "subs": "tekstitykset/outro_fi.srt"}},
      "final": {"name": "slams + outro", "parts": ["slams", "outro"]}}
-A segment is "stick" view unless it says otherwise (see segment_views). Subtitle times count from the start of
+A segment is "stick" view unless it says otherwise (see segment_views). For a camera left standing in the snow,
+    {"clip": ..., "start": ..., "end": ..., "view": "planted", "follow": true}
+pans and zooms with the rider, who is found by what moves against the still background. Subtitle times count from the start of
 that output, and the cues are burned into the picture: edit the .srt and render that output and --join again.
 """
 import json
@@ -468,6 +470,7 @@ def planted_views(seg, w2c, a, b):
     past 180 to stay continuous). Directions are in the leveled world of the camera's orientation at "tref":
     the camera does not move, so that one orientation serves every frame (CORI's heading drifts by about
     0.08 deg/s even on a still camera, which would slowly turn the view).
+    "follow": true (or {"until": t}) instead of "keys": the keys come from tracking the rider (with_follow).
     "pickup": [t, blend] - at t (the camera must still be standing) the per-frame orientation takes over and
     the view blends from the keyed one into the stick view ("stick", "hfov", "d" as in stick mode) over blend
     seconds."""
@@ -502,6 +505,90 @@ def planted_views(seg, w2c, a, b):
     return A, np.array([scale_for(h, x) for h, x in zip(hfov, d)]), d
 
 
+# ---------------------------------------------------------------------------------------------- following
+def track_rider(clip, src, w2c, t0, t1, tref, pad=4.0, step=6, thresh=28):
+    """Find the rider around a standing camera: [(t, yaw, pitch, height)] of the biggest moving blob, sampled
+    every step frames over t0..t1. A ring of 8 low-res views at the horizon (in the leveled world at tref) is
+    compared with its median over t0-pad..t1+pad; the camera stands still, so what differs is what moves.
+    Cached next to the clip in .stickcam/<clip>.track_<t0>_<t1>.npy."""
+    import cv2
+    clip = Path(clip)
+    cache = clip.parent / ".stickcam" / f"{clip.stem}.track_{t0:.2f}_{t1:.2f}.npy"
+    if cache.exists() and cache.stat().st_mtime >= clip.stat().st_mtime:
+        return np.load(cache)
+    a, b = max(0, int((t0 - pad) * FPS)), min(len(w2c) - 2, int((t1 + pad) * FPS))
+    Wref = w2c[min(round(tref * FPS), len(w2c) - 1)].astype(np.float64)
+    vw, nv = 96, 8
+    hf = 360 / nv
+    f = (vw / 2) / math.tan(math.radians(hf / 2))
+    rend = Renderer(src.raw_w, src.face, vw, vw, out="bgr")
+    views = [Wref @ fixed_path(1, k * hf, 0.0)[0] for k in range(nv)]
+    scale = scale_for(hf, 0.0, vw)
+    pans, ts = [], []
+    for i, fr in enumerate(frames(clip, src.raw_w, src.face, a, b - a)):
+        if i % step == 0:
+            pans.append(np.hstack([cv2.cvtColor(np.ascontiguousarray(rend(fr, A, scale, 0.0)), cv2.COLOR_BGR2GRAY)
+                                   for A in views]).astype(np.float32))
+            ts.append((a + i) / FPS)
+    pans = np.stack(pans)
+    bg = np.median(pans, 0)
+    xs = np.arange(vw * nv)
+    colyaw = (xs // vw) * hf + np.degrees(np.arctan(((xs % vw) - (vw - 1) / 2) / f))
+    rowpitch = -np.degrees(np.arctan((np.arange(vw) - (vw - 1) / 2) / f))
+    out = []
+    for t, p in zip(ts, pans):
+        if not t0 - 0.5 <= t <= t1 + 0.5:
+            continue
+        m = cv2.morphologyEx((np.abs(p - bg) > thresh).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        col = m.sum(0).astype(np.float32)
+        if col.sum() < 15:
+            continue
+        x = int(np.convolve(np.r_[col, col[:24]], np.ones(25), "same")[:len(col)].argmax())
+        ys = np.nonzero(m[:, (np.arange(x - 30, x + 31) % len(col))].sum(1))[0]
+        if len(ys):
+            out.append((t, colyaw[x], rowpitch[ys].mean(), rowpitch[ys.min()] - rowpitch[ys.max()]))
+    out = np.array(out, np.float64).reshape(-1, 4)
+    cache.parent.mkdir(exist_ok=True)
+    np.save(cache, out)
+    return out
+
+
+def follow_keys(track, start, end, until=None, hfov=(75.0, 150.0)):
+    """Planted-view keys that follow a track_rider track: aim at the rider, zoom to about 3x the rider's height
+    (wider and more stereographic as the rider comes close). After "until" the view holds where it was."""
+    t = track[:, 0]
+    yaw = np.degrees(np.unwrap(np.radians(track[:, 1])))
+    cols = [yaw, track[:, 2], track[:, 3]]
+    med = lambda v: np.array([np.median(np.pad(v, 2, mode="edge")[i:i + 5]) for i in range(len(v))])
+    yaw, pitch, height = (smooth_rows(med(v)[:, None], s)[:, 0] for v, s in zip(cols, (1.0, 2.0, 2.0)))
+    hf = np.clip(3.2 * height, *hfov)
+    d = 0.3 + 0.7 * (hf - hfov[0]) / (hfov[1] - hfov[0])
+    keys = []
+    for tk in np.arange(start, end + 1e-6, 0.2):
+        tq = min(tk, until) if until is not None else tk
+        keys.append([round(float(tk), 2), float(np.interp(tq, t, yaw)), float(np.clip(np.interp(tq, t, pitch), -20, 15)),
+                     float(np.interp(tq, t, hf)), float(np.interp(tq, t, d))])
+    return keys
+
+
+def with_follow(seg, clip, src, w2c, log=print):
+    """A planted segment with "follow" gets its keys from tracking the rider (see track_rider, follow_keys):
+    "follow": true, or {"until": t} to hold the view after t (when the tracker would wander off)."""
+    if seg.get("view") != "planted" or not seg.get("follow"):
+        return seg
+    seg = dict(seg)
+    seg.setdefault("tref", round((seg["start"] + seg["end"]) / 2, 2))
+    seg.setdefault("smooth", 0.3)
+    track = track_rider(clip, src, w2c, seg["start"], seg["end"], seg["tref"])
+    if len(track) < 3:
+        log(f"  {Path(clip).name}: rider not found, keeping a fixed view")
+        seg.setdefault("keys", [[seg["start"], 0, -5, 150, 1.0]])
+        return seg
+    fo = seg["follow"] if isinstance(seg["follow"], dict) else {}
+    seg["keys"] = follow_keys(track, seg["start"], seg["end"], fo.get("until"))
+    return seg
+
+
 def render(out, segs, folder, quality=24, log=print, subs=None):
     """Render segments [{clip, start, end, view...}] of clips in folder into one video file, burning in the
     subtitles of the .srt subs (times in seconds of this video) if given."""
@@ -513,7 +600,8 @@ def render(out, segs, folder, quality=24, log=print, subs=None):
         if clip not in srcs:
             srcs[clip] = (ar.open_source(clip), orientation(clip))
         a, b = segment_frames(seg)
-        plan.append((clip, seg, a, b))
+        # track before the encoder opens: an encoder left idle that long stalls the pipeline
+        plan.append((clip, with_follow(seg, clip, *srcs[clip], log), a, b))
     sub = Subtitles(subs) if subs else None
     enc = Encoder(out, [(clip, a / FPS, (b - a) / FPS) for clip, seg, a, b in plan], quality=quality)
     src0 = next(iter(srcs.values()))[0]
