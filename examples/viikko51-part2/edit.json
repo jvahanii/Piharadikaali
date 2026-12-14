@@ -1,0 +1,353 @@
+{
+ "folder": ".",
+ "out": ".",
+ "prefix": "Viikko 51 part 2 - ",
+ "quality": 27,
+ "outputs": {
+  "01 slam 129a": [
+   {
+    "clip": "GS017129.360",
+    "start": 48.0,
+    "end": 57.5
+   }
+  ],
+  "02 slam 129b": [
+   {
+    "clip": "GS017129.360",
+    "start": 91.5,
+    "end": 97.5
+   }
+  ],
+  "03 slam 131a": [
+   {
+    "clip": "GS017131.360",
+    "start": 32.0,
+    "end": 42.5
+   }
+  ],
+  "04 slam 131b": [
+   {
+    "clip": "GS017131.360",
+    "start": 116.0,
+    "end": 126.5
+   }
+  ],
+  "05 slam 133": [
+   {
+    "clip": "GS017133.360",
+    "start": 52.0,
+    "end": 61.0
+   }
+  ],
+  "06 slam 139a": [
+   {
+    "clip": "GS017139.360",
+    "start": 265.5,
+    "end": 276.5
+   }
+  ],
+  "07 slam 139b": [
+   {
+    "clip": "GS017139.360",
+    "start": 349.0,
+    "end": 359.0
+   }
+  ],
+  "08 slam 139c": [
+   {
+    "clip": "GS017139.360",
+    "start": 444.0,
+    "end": 455.0
+   }
+  ],
+  "09 slam 140": [
+   {
+    "clip": "GS017140.360",
+    "start": 42.0,
+    "end": 51.5
+   }
+  ],
+  "10 slam 141": [
+   {
+    "clip": "GS017141.360",
+    "start": 23.0,
+    "end": 33.0
+   }
+  ],
+  "11 ride-through 135": [
+   {
+    "clip": "GS017135.360",
+    "start": 63.0,
+    "end": 117.5
+   }
+  ],
+  "12 ride-through 136a": [
+   {
+    "clip": "GS017136.360",
+    "start": 133.0,
+    "end": 164.0
+   }
+  ],
+  "13 ride-through 130": [
+   {
+    "clip": "GS017130.360",
+    "start": 9.0,
+    "end": 44.5
+   }
+  ],
+  "14 ride-through 136b": [
+   {
+    "clip": "GS017136.360",
+    "start": 15.5,
+    "end": 45.3
+   }
+  ],
+  "15 ride-through 145": [
+   {
+    "clip": "GS017145.360",
+    "start": 36.0,
+    "end": 55.8
+   }
+  ],
+  "16 ride-through 137": [
+   {
+    "clip": "GS017137.360",
+    "start": 12.0,
+    "end": 37.3
+   }
+  ],
+  "17 intermittent 131": [
+   {
+    "clip": "GS017131.360",
+    "start": 6.0,
+    "end": 13.6
+   },
+   {
+    "clip": "GS017131.360",
+    "start": 17.0,
+    "end": 32.0
+   },
+   {
+    "clip": "GS017131.360",
+    "start": 88.5,
+    "end": 98.8
+   },
+   {
+    "clip": "GS017131.360",
+    "start": 288.0,
+    "end": 301.0
+   },
+   {
+    "clip": "GS017131.360",
+    "start": 304.0,
+    "end": 315.0
+   },
+   {
+    "clip": "GS017131.360",
+    "start": 320.5,
+    "end": 327.8
+   }
+  ],
+  "18 intermittent 139": [
+   {
+    "clip": "GS017139.360",
+    "start": 23.0,
+    "end": 42.8
+   },
+   {
+    "clip": "GS017139.360",
+    "start": 130.0,
+    "end": 144.9
+   },
+   {
+    "clip": "GS017139.360",
+    "start": 146.8,
+    "end": 151.5
+   },
+   {
+    "clip": "GS017139.360",
+    "start": 255.0,
+    "end": 265.5
+   },
+   {
+    "clip": "GS017139.360",
+    "start": 339.5,
+    "end": 349.0
+   },
+   {
+    "clip": "GS017139.360",
+    "start": 432.0,
+    "end": 444.0
+   }
+  ],
+  "19 intermittent 132": [
+   {
+    "clip": "GS017132.360",
+    "start": 8.0,
+    "end": 24.3
+   },
+   {
+    "clip": "GS017132.360",
+    "start": 32.0,
+    "end": 57.0
+   }
+  ],
+  "20 intermittent 129": [
+   {
+    "clip": "GS017129.360",
+    "start": 21.0,
+    "end": 48.0
+   }
+  ],
+  "21 intermittent 133": [
+   {
+    "clip": "GS017133.360",
+    "start": 7.5,
+    "end": 19.0
+   },
+   {
+    "clip": "GS017133.360",
+    "start": 45.0,
+    "end": 52.0
+   }
+  ],
+  "22 intermittent 141": [
+   {
+    "clip": "GS017141.360",
+    "start": 9.5,
+    "end": 23.0
+   }
+  ],
+  "23 intermittent 140": [
+   {
+    "clip": "GS017140.360",
+    "start": 30.0,
+    "end": 42.0
+   }
+  ],
+  "24 intermittent 135": [
+   {
+    "clip": "GS017135.360",
+    "start": 18.0,
+    "end": 30.0
+   }
+  ],
+  "25 standing camera 134a": [
+   {
+    "clip": "GS017134.360",
+    "start": 54.0,
+    "end": 63.5,
+    "view": "planted",
+    "follow": true
+   }
+  ],
+  "26 standing camera 134b": [
+   {
+    "clip": "GS017134.360",
+    "start": 93.0,
+    "end": 102.5,
+    "view": "planted",
+    "follow": true
+   }
+  ],
+  "27 standing camera 134c": [
+   {
+    "clip": "GS017134.360",
+    "start": 150.5,
+    "end": 161.0,
+    "view": "planted",
+    "follow": true
+   }
+  ],
+  "28 standing camera 138": [
+   {
+    "clip": "GS017138.360",
+    "start": 45.0,
+    "end": 54.0,
+    "view": "planted",
+    "follow": true
+   }
+  ],
+  "29 standing camera 142": [
+   {
+    "clip": "GS017142.360",
+    "start": 37.0,
+    "end": 45.0,
+    "view": "planted",
+    "follow": true
+   }
+  ],
+  "30 standing camera 143": [
+   {
+    "clip": "GS017143.360",
+    "start": 67.5,
+    "end": 76.0,
+    "view": "planted",
+    "follow": true
+   }
+  ],
+  "31 standing camera 144": [
+   {
+    "clip": "GS017144.360",
+    "start": 73.0,
+    "end": 78.5,
+    "view": "planted",
+    "follow": {
+     "until": 77.2
+    }
+   }
+  ],
+  "slams quick": [
+   {
+    "clip": "GS017129.360",
+    "start": 52.1,
+    "end": 54.6
+   },
+   {
+    "clip": "GS017129.360",
+    "start": 94.3,
+    "end": 96.8
+   },
+   {
+    "clip": "GS017131.360",
+    "start": 36.1,
+    "end": 38.6
+   },
+   {
+    "clip": "GS017131.360",
+    "start": 121.4,
+    "end": 123.9
+   },
+   {
+    "clip": "GS017133.360",
+    "start": 57.4,
+    "end": 59.9
+   },
+   {
+    "clip": "GS017139.360",
+    "start": 270.1,
+    "end": 272.6
+   },
+   {
+    "clip": "GS017139.360",
+    "start": 353.6,
+    "end": 357.6
+   },
+   {
+    "clip": "GS017139.360",
+    "start": 448.4,
+    "end": 450.9
+   },
+   {
+    "clip": "GS017140.360",
+    "start": 46.8,
+    "end": 49.3
+   },
+   {
+    "clip": "GS017141.360",
+    "start": 28.3,
+    "end": 30.8
+   }
+  ]
+ }
+}
