@@ -4,6 +4,13 @@
  "prefix": "Viikko 51 part 3 - ",
  "quality": 27,
  "outputs": {
+  "00 ride-through 157": [
+   {
+    "clip": "GS017157.360",
+    "start": 51.0,
+    "end": 64.3
+   }
+  ],
   "01 ride-through 149": [
    {
     "clip": "GS017149.360",
